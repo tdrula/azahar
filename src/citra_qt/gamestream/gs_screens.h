@@ -3,7 +3,7 @@
 // Refer to the LICENSE.txt file included.
 
 // Gamestream fork: the two 3DS screens as two separate borderless windows, the top screen on the
-// left half of the PC screen and the bottom (touch) screen on the right half. Gamestream encodes
+// left 400/720 of the PC screen and the bottom (touch) screen on the right 320/720. Gamestream encodes
 // that one PC screen and each device shows its half.
 //
 // Enabled by the command-line flag --gs-split (or the environment variable GS_SPLIT=1). Optional:
@@ -42,7 +42,7 @@ private:
     std::optional<Settings::LayoutOption> forced;
 };
 
-/// Puts `main` (top screen) on the left half and `secondary` (bottom screen) on the right half,
+/// Puts `main` (top screen) on the left 400/720 and `secondary` (bottom screen) on the right 320/720,
 /// both borderless. Returns false (and does nothing) when not Active().
 bool PlaceWindows(QWidget* main, QWidget* secondary);
 
