@@ -2864,6 +2864,12 @@ void GMainWindow::ToggleSecondaryFullscreen() {
 }
 
 void GMainWindow::ShowFullscreen() {
+    if (Gamestream::PlaceWindows(ui->action_Single_Window_Mode->isChecked()
+                                     ? static_cast<QWidget*>(this)
+                                     : static_cast<QWidget*>(render_window),
+                                 secondary_window)) {
+        return; // Gamestream: two half-screen windows instead of fullscreen
+    }
     if (ui->action_Single_Window_Mode->isChecked()) {
         UISettings::values.geometry = saveGeometry();
         ui->menubar->hide();
@@ -2879,10 +2885,6 @@ void GMainWindow::ShowFullscreen() {
 #endif
         render_window->showFullScreen();
     }
-    Gamestream::ShowFullscreen(ui->action_Single_Window_Mode->isChecked()
-                                   ? static_cast<QWidget*>(this)
-                                   : static_cast<QWidget*>(render_window),
-                               secondary_window);
 }
 
 void GMainWindow::HideFullscreen() {
@@ -2938,8 +2940,8 @@ void GMainWindow::UpdateSecondaryWindowVisibility() {
         UISettings::values.secondarywindow_geometry = secondary_window->saveGeometry();
         secondary_window->hide();
     }
-    if (Gamestream::Active() && ui->action_Fullscreen->isChecked()) {
-        ShowFullscreen(); // the secondary window was just shown windowed
+    if (Gamestream::Active()) {
+        ShowFullscreen(); // places both windows on their half of the screen
     }
     // make sure focus is on primary window whenever this changes
     if (UISettings::values.single_window_mode.GetValue()) {

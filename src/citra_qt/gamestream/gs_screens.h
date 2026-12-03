@@ -2,15 +2,15 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
-// Gamestream fork: each 3DS screen in its own fullscreen window, on its own display.
+// Gamestream fork: the two 3DS screens as two separate borderless windows, the top screen on the
+// left half of the PC screen and the bottom (touch) screen on the right half. Gamestream encodes
+// that one PC screen and each device shows its half.
 //
-// Gamestream launches Azahar with two environment variables naming Windows displays
-// (the names Windows gives them, e.g. "\\.\DISPLAY25"):
-//   GS_TOP_DISPLAY     display that gets the top screen (the main window)
-//   GS_BOTTOM_DISPLAY  display that gets the bottom (touch) screen (the secondary window)
-// When both are set, the "Separate Windows" layout is used for this run only (the layout saved
-// in qt-config.ini is left as it was) and each window goes fullscreen on its display.
-// When they are not set, Azahar behaves exactly like upstream.
+// Enabled by the command-line flag --gs-split (or the environment variable GS_SPLIT=1). Optional:
+// GS_DISPLAY names the Windows display to use ("\\.\DISPLAY25"), the primary one otherwise.
+// The "Separate Windows" layout is then used for this run only (the layout saved in
+// qt-config.ini is left as it was) and fullscreen is not used. Without the flag, Azahar behaves
+// exactly like upstream.
 //
 // Everything lives in this file and gs_screens.cpp; upstream files only call these functions.
 
@@ -23,7 +23,7 @@ class QWidget;
 
 namespace Gamestream {
 
-/// True when Gamestream asked for one screen per display.
+/// True when Gamestream asked for the split mode.
 bool Active();
 
 /// After qt-config.ini is read: remembers the saved layout and switches to Separate Windows.
@@ -39,8 +39,8 @@ private:
     std::optional<Settings::LayoutOption> forced;
 };
 
-/// Puts `main` fullscreen on the top display and `secondary` fullscreen on the bottom one.
-/// Returns false (and does nothing) when not Active(), so upstream code runs instead.
-bool ShowFullscreen(QWidget* main, QWidget* secondary);
+/// Puts `main` (top screen) on the left half and `secondary` (bottom screen) on the right half,
+/// both borderless. Returns false (and does nothing) when not Active().
+bool PlaceWindows(QWidget* main, QWidget* secondary);
 
 } // namespace Gamestream
