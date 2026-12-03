@@ -2,11 +2,15 @@
 // Licensed under GPLv3 or any later version
 // Refer to the LICENSE.txt file included.
 
+#include <QCoreApplication>
 #include <QGuiApplication>
+#include <QMainWindow>
+#include <QMenuBar>
+#include <QRect>
 #include <QScreen>
+#include <QStatusBar>
 #include <QString>
 #include <QWidget>
-#include <QWindow>
 #include "citra_qt/gamestream/gs_screens.h"
 #include "common/logging/log.h"
 
@@ -20,67 +24,81 @@ namespace {
 
 std::optional<Settings::LayoutOption> saved_layout;
 
-QString Display(const char* variable) {
-    return qEnvironmentVariable(variable).trimmed();
+QString DisplayName() {
+    return qEnvironmentVariable("GS_DISPLAY").trimmed();
 }
 
 #ifdef _WIN32
-// Rectangle, in physical pixels, of the Windows display named `device` ("\\.\DISPLAY25").
-std::optional<RECT> MonitorRect(const QString& device) {
+// Rectangle, in physical pixels, of the display named `device` ("\\.\DISPLAY25"), or of the
+// primary display when `device` is empty or unknown.
+RECT MonitorRect(const QString& device) {
     struct Search {
         std::wstring name;
         std::optional<RECT> rect;
     } search{device.toStdWString(), std::nullopt};
-    EnumDisplayMonitors(
-        nullptr, nullptr,
-        [](HMONITOR monitor, HDC, LPRECT, LPARAM param) -> BOOL {
-            auto* s = reinterpret_cast<Search*>(param);
-            MONITORINFOEXW info{};
-            info.cbSize = sizeof(info);
-            if (GetMonitorInfoW(monitor, &info) && _wcsicmp(info.szDevice, s->name.c_str()) == 0) {
-                s->rect = info.rcMonitor;
-                return FALSE;
-            }
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&search));
-    return search.rect;
+    if (!device.isEmpty()) {
+        EnumDisplayMonitors(
+            nullptr, nullptr,
+            [](HMONITOR monitor, HDC, LPRECT, LPARAM param) -> BOOL {
+                auto* s = reinterpret_cast<Search*>(param);
+                MONITORINFOEXW info{};
+                info.cbSize = sizeof(info);
+                if (GetMonitorInfoW(monitor, &info) &&
+                    _wcsicmp(info.szDevice, s->name.c_str()) == 0) {
+                    s->rect = info.rcMonitor;
+                    return FALSE;
+                }
+                return TRUE;
+            },
+            reinterpret_cast<LPARAM>(&search));
+    }
+    if (search.rect) {
+        return *search.rect;
+    }
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
+    return info.rcMonitor;
 }
 #endif
 
-QScreen* FindScreen(const QString& device) {
-    for (QScreen* screen : QGuiApplication::screens()) {
-        if (screen->name().compare(device, Qt::CaseInsensitive) == 0) {
-            return screen;
-        }
+// `half` 0 = left, 1 = right.
+void Place(QWidget* window, int half) {
+    if (window->isFullScreen()) {
+        window->showNormal();
     }
-    return nullptr;
-}
-
-void Place(QWidget* window, const QString& device) {
-    window->winId(); // creates the native window, and with it the QWindow
-    if (QScreen* screen = FindScreen(device); screen && window->windowHandle()) {
-        window->windowHandle()->setScreen(screen);
-        window->setGeometry(screen->geometry());
-    }
-    window->showFullScreen();
+    window->show();
 #ifdef _WIN32
-    // Qt may not know the display by that name, or keep a stale position (a fullscreen window
-    // that opened offset): the window is put exactly on the display, in physical pixels.
-    if (const auto rect = MonitorRect(device)) {
-        SetWindowPos(reinterpret_cast<HWND>(window->winId()), HWND_TOP, rect->left, rect->top,
-                     rect->right - rect->left, rect->bottom - rect->top,
-                     SWP_NOACTIVATE | SWP_FRAMECHANGED);
-    } else {
-        LOG_WARNING(Frontend, "Gamestream: display {} not found", device.toStdString());
+    // Borders removed on the native window itself: Qt::FramelessWindowHint would recreate it,
+    // and with it the renderer's surface.
+    const auto hwnd = reinterpret_cast<HWND>(window->winId());
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const LONG_PTR borderless = style & ~(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+    if (borderless != style) {
+        SetWindowLongPtrW(hwnd, GWL_STYLE, borderless);
     }
+    // Physical pixels: no rounding from Qt's high-DPI scaling, the halves meet exactly.
+    const RECT r = MonitorRect(DisplayName());
+    const int width = r.right - r.left;
+    const int left = r.left + (half == 0 ? 0 : width / 2);
+    const int w = half == 0 ? width / 2 : width - width / 2;
+    SetWindowPos(hwnd, HWND_TOP, left, r.top, w,
+                 r.bottom - r.top, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+#else
+    const QRect g = QGuiApplication::primaryScreen()->geometry();
+    const int w = g.width() / 2;
+    window->setGeometry(g.x() + (half == 0 ? 0 : w), g.y(), half == 0 ? w : g.width() - w,
+                        g.height());
 #endif
 }
 
 } // namespace
 
 bool Active() {
-    return !Display("GS_TOP_DISPLAY").isEmpty() && !Display("GS_BOTTOM_DISPLAY").isEmpty();
+    if (qEnvironmentVariable("GS_SPLIT").trimmed() == QStringLiteral("1")) {
+        return true;
+    }
+    return QCoreApplication::arguments().contains(QStringLiteral("--gs-split"));
 }
 
 void OnLayoutRead() {
@@ -89,10 +107,9 @@ void OnLayoutRead() {
     }
     if (!saved_layout) {
         saved_layout = Settings::values.layout_option.GetValue();
+        LOG_INFO(Frontend, "Gamestream: top screen on the left half, bottom screen on the right");
     }
     Settings::values.layout_option.SetValue(Settings::LayoutOption::SeparateWindows);
-    LOG_INFO(Frontend, "Gamestream: top screen on {}, bottom screen on {}",
-             Display("GS_TOP_DISPLAY").toStdString(), Display("GS_BOTTOM_DISPLAY").toStdString());
 }
 
 SavedLayoutScope::SavedLayoutScope() {
@@ -108,12 +125,16 @@ SavedLayoutScope::~SavedLayoutScope() {
     }
 }
 
-bool ShowFullscreen(QWidget* main, QWidget* secondary) {
+bool PlaceWindows(QWidget* main, QWidget* secondary) {
     if (!Active()) {
         return false;
     }
-    Place(main, Display("GS_TOP_DISPLAY"));
-    Place(secondary, Display("GS_BOTTOM_DISPLAY"));
+    if (auto* main_window = qobject_cast<QMainWindow*>(main)) {
+        main_window->menuBar()->hide();
+        main_window->statusBar()->hide();
+    }
+    Place(main, 0);
+    Place(secondary, 1);
     return true;
 }
 
