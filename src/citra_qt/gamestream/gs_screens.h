@@ -7,7 +7,10 @@
 // that one PC screen and each device shows its half.
 //
 // Enabled by the command-line flag --gs-split (or the environment variable GS_SPLIT=1). Optional:
-// GS_DISPLAY names the Windows display to use ("\\.\DISPLAY25"), the primary one otherwise.
+// --gs-display=NAME (GS_DISPLAY) names the Windows display to use ("\\.\DISPLAY25"), the primary
+// one otherwise. --gs-bottom-display=NAME|auto (GS_BOTTOM_DISPLAY): on a PC with several
+// displays, the top screen fills its display and the bottom screen fills that other one
+// ("auto": the first display that is not the top screen's).
 // The "Separate Windows" layout is then used for this run only (the layout saved in
 // qt-config.ini is left as it was) and fullscreen is not used. Without the flag, Azahar behaves
 // exactly like upstream.
