@@ -36,7 +36,7 @@ jobs:
         id: ver
         run: |
           git remote add upstream https://github.com/azahar-emu/azahar.git
-          git fetch --quiet --tags upstream
+          git fetch --quiet --tags --no-recurse-submodules upstream
           echo "base=$(git describe --tags --abbrev=0 --exclude 'gs-*')" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v5
         with:
