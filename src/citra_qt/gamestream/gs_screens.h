@@ -15,6 +15,10 @@
 // qt-config.ini is left as it was) and fullscreen is not used. Without the flag, Azahar behaves
 // exactly like upstream.
 //
+// The windows have no visible border but stay movable (Alt + drag) and resizable (Alt + drag near
+// an edge); where they were left is remembered per screen arrangement in
+// user/config/gamestream-windows.ini (delete it to go back to the default placement).
+//
 // Everything lives in this file and gs_screens.cpp; upstream files only call these functions.
 
 #pragma once

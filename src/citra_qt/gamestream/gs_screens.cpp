@@ -15,8 +15,13 @@
 #include "common/logging/log.h"
 
 #ifdef _WIN32
+#include <algorithm>
 #include <string>
+#include <QAbstractNativeEventFilter>
+#include <QSettings>
 #include <windows.h>
+#include <windowsx.h>
+#include "common/file_util.h"
 #endif
 
 namespace Gamestream {
@@ -123,41 +128,153 @@ int TopWidth(int width) {
     return (width * 400 + 360) / 720;
 }
 
-// `half` 0 = left (top screen), 1 = right (bottom screen).
-void Place(QWidget* window, int half) {
+#ifdef _WIN32
+// The two windows stay movable and resizable without a visible border: Alt + drag moves one,
+// Alt + drag near an edge resizes it. Without Alt, the mouse is the game's (touch screen).
+// Where they were left is remembered per screen arrangement in gamestream-windows.ini.
+HWND windows[2] = {nullptr, nullptr};
+
+struct Arrangement {
+    QString key;      // e.g. "split-3840x1280" or "two-3840x2160-1920x1080"
+    RECT monitor[2];  // display of the top screen's window, of the bottom screen's window
+    RECT fallback[2]; // where each window goes the first time, in physical pixels
+};
+
+Arrangement CurrentArrangement() {
+    Arrangement a;
+    const RECT top = MonitorRect(DisplayName());
+    const auto size = [](const RECT& r) {
+        return QStringLiteral("%1x%2").arg(r.right - r.left).arg(r.bottom - r.top);
+    };
+    if (const auto bottom = BottomMonitorRect()) {
+        a.key = QStringLiteral("two-%1-%2").arg(size(top), size(*bottom));
+        a.monitor[0] = a.fallback[0] = top;
+        a.monitor[1] = a.fallback[1] = *bottom;
+    } else {
+        a.key = QStringLiteral("split-%1").arg(size(top));
+        a.monitor[0] = a.monitor[1] = top;
+        const int split = top.left + TopWidth(top.right - top.left);
+        a.fallback[0] = RECT{top.left, top.top, split, top.bottom};
+        a.fallback[1] = RECT{split, top.top, top.right, top.bottom};
+    }
+    return a;
+}
+
+QString StorePath() {
+    return QString::fromStdString(FileUtil::GetUserPath(FileUtil::UserPath::ConfigDir)) +
+           QStringLiteral("gamestream-windows.ini");
+}
+
+// Saved rectangle of window `i`, relative to its display, or the fallback.
+RECT WindowRect(const Arrangement& a, int i) {
+    QSettings store(StorePath(), QSettings::IniFormat);
+    const QRect saved =
+        store.value(QStringLiteral("%1/%2").arg(a.key, i == 0 ? QStringLiteral("top")
+                                                                : QStringLiteral("bottom")))
+            .toRect();
+    if (!saved.isValid() || saved.width() < 64 || saved.height() < 64) {
+        return a.fallback[i];
+    }
+    const RECT& m = a.monitor[i];
+    return RECT{m.left + saved.x(), m.top + saved.y(), m.left + saved.x() + saved.width(),
+                m.top + saved.y() + saved.height()};
+}
+
+void SaveWindowRects() {
+    const Arrangement a = CurrentArrangement();
+    QSettings store(StorePath(), QSettings::IniFormat);
+    for (int i = 0; i < 2; ++i) {
+        RECT r;
+        if (!windows[i] || !GetWindowRect(windows[i], &r)) {
+            continue;
+        }
+        const RECT& m = a.monitor[i];
+        store.setValue(
+            QStringLiteral("%1/%2").arg(a.key, i == 0 ? QStringLiteral("top")
+                                                      : QStringLiteral("bottom")),
+            QRect(r.left - m.left, r.top - m.top, r.right - r.left, r.bottom - r.top));
+    }
+}
+
+class WindowFilter : public QAbstractNativeEventFilter {
+public:
+    bool nativeEventFilter(const QByteArray&, void* message, qintptr* result) override {
+        const auto* msg = static_cast<const MSG*>(message);
+        if (!msg || !msg->hwnd || (msg->hwnd != windows[0] && msg->hwnd != windows[1])) {
+            return false;
+        }
+        switch (msg->message) {
+        case WM_NCCALCSIZE:
+            if (msg->wParam) {
+                *result = 0; // the whole window is client area: no visible border
+                return true;
+            }
+            break;
+        case WM_NCHITTEST: {
+            if (!(GetKeyState(VK_MENU) & 0x8000)) {
+                *result = HTCLIENT;
+                return true;
+            }
+            RECT r;
+            GetWindowRect(msg->hwnd, &r);
+            const int x = GET_X_LPARAM(msg->lParam), y = GET_Y_LPARAM(msg->lParam);
+            const int edge = (std::max)(16, static_cast<int>((std::min)(r.right - r.left, r.bottom - r.top) / 20));
+            const bool left = x < r.left + edge, right = x >= r.right - edge;
+            const bool top = y < r.top + edge, bottom = y >= r.bottom - edge;
+            *result = top && left       ? HTTOPLEFT
+                      : top && right    ? HTTOPRIGHT
+                      : bottom && left  ? HTBOTTOMLEFT
+                      : bottom && right ? HTBOTTOMRIGHT
+                      : left            ? HTLEFT
+                      : right           ? HTRIGHT
+                      : top             ? HTTOP
+                      : bottom          ? HTBOTTOM
+                                        : HTCAPTION;
+            return true;
+        }
+        case WM_EXITSIZEMOVE:
+            SaveWindowRects();
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+};
+#endif
+
+// `which` 0 = top screen (main window), 1 = bottom screen (secondary window).
+void Place(QWidget* window, int which) {
     if (window->isFullScreen()) {
         window->showNormal();
     }
     window->show();
 #ifdef _WIN32
-    // Borders removed on the native window itself: Qt::FramelessWindowHint would recreate it,
-    // and with it the renderer's surface.
+    static WindowFilter* filter = [] {
+        auto* f = new WindowFilter;
+        QCoreApplication::instance()->installNativeEventFilter(f);
+        return f;
+    }();
+    (void)filter;
+    // Caption removed on the native window itself (Qt::FramelessWindowHint would recreate it, and
+    // with it the renderer's surface); the sizing frame stays so that Windows can resize it, but
+    // WM_NCCALCSIZE gives it no thickness.
     const auto hwnd = reinterpret_cast<HWND>(window->winId());
+    windows[which] = hwnd;
     const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-    const LONG_PTR borderless = style & ~(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+    const LONG_PTR borderless = (style & ~(WS_CAPTION | WS_SYSMENU | WS_MAXIMIZEBOX)) | WS_THICKFRAME;
     if (borderless != style) {
         SetWindowLongPtrW(hwnd, GWL_STYLE, borderless);
     }
-    // A display of its own for each screen when the PC has two.
-    if (const auto bottom = BottomMonitorRect()) {
-        const RECT r = half == 0 ? MonitorRect(DisplayName()) : *bottom;
-        SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
-                     SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        return;
-    }
     // Physical pixels: no rounding from Qt's high-DPI scaling, the windows meet exactly.
-    const RECT r = MonitorRect(DisplayName());
-    const int width = r.right - r.left;
-    const int split = TopWidth(width);
-    const int left = r.left + (half == 0 ? 0 : split);
-    const int w = half == 0 ? split : width - split;
-    SetWindowPos(hwnd, HWND_TOP, left, r.top, w,
-                 r.bottom - r.top, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    const RECT r = WindowRect(CurrentArrangement(), which);
+    SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                 SWP_NOACTIVATE | SWP_FRAMECHANGED);
 #else
     const QRect g = QGuiApplication::primaryScreen()->geometry();
     const int split = TopWidth(g.width());
-    window->setGeometry(g.x() + (half == 0 ? 0 : split), g.y(),
-                        half == 0 ? split : g.width() - split, g.height());
+    window->setGeometry(g.x() + (which == 0 ? 0 : split), g.y(),
+                        which == 0 ? split : g.width() - split, g.height());
 #endif
 }
 
@@ -176,7 +293,7 @@ void OnLayoutRead() {
     }
     if (!saved_layout) {
         saved_layout = Settings::values.layout_option.GetValue();
-        LOG_INFO(Frontend, "Gamestream: top screen on the left (400/720), bottom screen on the right (320/720)");
+        LOG_INFO(Frontend, "Gamestream: top and bottom screens in two borderless windows");
     }
     Settings::values.layout_option.SetValue(Settings::LayoutOption::SeparateWindows);
 }
