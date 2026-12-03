@@ -1,0 +1,79 @@
+# Fork Gamestream : compile Azahar pour Windows (MSVC) avec les correctifs du dossier
+# src/citra_qt/gamestream et publie l'archive en Release « gs-<version officielle>-<n° de build> ».
+name: gamestream-windows
+
+on:
+  push:
+    branches: [ gamestream ]
+    paths-ignore: [ 'GAMESTREAM.md' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gamestream-windows
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: time_macros
+      OS: windows
+      TARGET: msvc
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Version officielle de base
+        id: ver
+        run: |
+          git remote add upstream https://github.com/azahar-emu/azahar.git
+          git fetch --quiet --tags upstream
+          echo "base=$(git describe --tags --abbrev=0 --exclude 'gs-*')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: gs-${{ runner.os }}-msvc-${{ github.sha }}
+          restore-keys: gs-${{ runner.os }}-msvc-
+      - uses: azahar-emu/msvc-dev-cmd@v1
+      - name: Outils
+        run: choco install ccache ninja wget
+      - name: vcpkg pour FFmpeg (comme la CI officielle)
+        shell: pwsh
+        run: |
+          cd C:\vcpkg
+          git checkout 5087d22fd76fe1844ca492866055dea3c34e7f52
+          git fetch --depth 1 origin 74f5ea45ca78988784b810ad9bbb148ea7ff76d8
+          git checkout FETCH_HEAD -- ports/dav1d
+          (Get-Content ports\x264\portfile.cmake) -replace 'GITLAB_URL https://code.videolan.org/', 'GITLAB_URL https://code.videolan.org' | Set-Content ports\x264\portfile.cmake
+          .\bootstrap-vcpkg.bat -disableMetrics
+      - name: FFmpeg
+        run: vcpkg install
+          ffmpeg[avcodec,avfilter,avformat,swresample,aom,dav1d,mp3lame,opus,snappy,soxr,theora,vorbis,vpx,vulkan,x264,x265]:x64-windows-release
+      - name: Vulkan SDK
+        run: |
+          wget -q https://sdk.lunarg.com/sdk/download/1.4.304.1/windows/VulkanSDK-1.4.304.1-Installer.exe -O D:/a/_temp/vulkan.exe
+          D:/a/_temp/vulkan.exe --accept-licenses --default-answer --confirm-command install
+      - name: Compilation
+        run: |
+          git config --global core.autocrlf input
+          ./.ci/win-msvc.sh
+      - name: Archive et Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="gs-${{ steps.ver.outputs.base }}-${{ github.run_number }}"
+          NAME="azahar-gamestream-windows-msvc-${TAG#gs-}"
+          mkdir "$NAME" && cp -r build/bundle/* "$NAME"/
+          powershell Compress-Archive "$NAME" "$NAME.zip"
+          gh release create "$TAG" "$NAME.zip" --target "$GITHUB_SHA" \
+            --title "Azahar ${{ steps.ver.outputs.base }} + Gamestream (build ${{ github.run_number }})" \
+            --notes "Azahar officiel ${{ steps.ver.outputs.base }} avec le mode deux écrans de Gamestream (src/citra_qt/gamestream). Commit $GITHUB_SHA."

@@ -9,6 +9,7 @@
 #include <QVariant>
 #include <QVector>
 #include "citra_qt/configuration/config.h"
+#include "citra_qt/gamestream/gs_screens.h"
 #include "citra_qt/setting_qkeys.h"
 #include "common/file_util.h"
 #include "common/settings.h"
@@ -557,6 +558,7 @@ void QtConfig::ReadLayoutValues() {
     ReadGlobalSetting(Settings::values.pp_shader_name);
     ReadGlobalSetting(Settings::values.anaglyph_shader_name);
     ReadGlobalSetting(Settings::values.layout_option);
+    Gamestream::OnLayoutRead();
     ReadGlobalSetting(Settings::values.swap_screen);
     ReadGlobalSetting(Settings::values.upright_screen);
     ReadGlobalSetting(Settings::values.large_screen_proportion);
@@ -1155,7 +1157,10 @@ void QtConfig::SaveLayoutValues() {
     WriteGlobalSetting(Settings::values.filter_mode);
     WriteGlobalSetting(Settings::values.pp_shader_name);
     WriteGlobalSetting(Settings::values.anaglyph_shader_name);
-    WriteGlobalSetting(Settings::values.layout_option);
+    {
+        Gamestream::SavedLayoutScope gamestream_layout;
+        WriteGlobalSetting(Settings::values.layout_option);
+    }
     WriteGlobalSetting(Settings::values.swap_screen);
     WriteGlobalSetting(Settings::values.upright_screen);
     WriteGlobalSetting(Settings::values.large_screen_proportion);

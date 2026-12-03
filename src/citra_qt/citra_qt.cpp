@@ -40,6 +40,7 @@
 #endif
 #include "citra_meta/common_strings.h"
 #include "citra_qt/aboutdialog.h"
+#include "citra_qt/gamestream/gs_screens.h"
 #include "citra_qt/applets/mii_selector.h"
 #include "citra_qt/applets/swkbd.h"
 #include "citra_qt/bootmanager.h"
@@ -2878,6 +2879,10 @@ void GMainWindow::ShowFullscreen() {
 #endif
         render_window->showFullScreen();
     }
+    Gamestream::ShowFullscreen(ui->action_Single_Window_Mode->isChecked()
+                                   ? static_cast<QWidget*>(this)
+                                   : static_cast<QWidget*>(render_window),
+                               secondary_window);
 }
 
 void GMainWindow::HideFullscreen() {
@@ -2932,6 +2937,9 @@ void GMainWindow::UpdateSecondaryWindowVisibility() {
     } else {
         UISettings::values.secondarywindow_geometry = secondary_window->saveGeometry();
         secondary_window->hide();
+    }
+    if (Gamestream::Active() && ui->action_Fullscreen->isChecked()) {
+        ShowFullscreen(); // the secondary window was just shown windowed
     }
     // make sure focus is on primary window whenever this changes
     if (UISettings::values.single_window_mode.GetValue()) {
