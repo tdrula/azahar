@@ -30,6 +30,8 @@ add_library(citra_qt STATIC EXCLUDE_FROM_ALL
     citra_qt.cpp
     citra_qt.h
     configuration/config.cpp
+    gamestream/gs_screens.cpp
+    gamestream/gs_screens.h
     configuration/config.h
     configuration/configure.ui
     configuration/configuration_shared.cpp
