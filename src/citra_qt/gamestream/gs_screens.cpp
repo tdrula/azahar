@@ -117,7 +117,13 @@ std::optional<RECT> BottomMonitorRect() {
 }
 #endif
 
-// `half` 0 = left, 1 = right.
+// Gamestream's DS/3DS screen is a 720x240 strip: the 400x240 top screen and the 320x240 bottom
+// screen side by side at the same scale. Width of the top screen's part of a strip `width` wide.
+int TopWidth(int width) {
+    return (width * 400 + 360) / 720;
+}
+
+// `half` 0 = left (top screen), 1 = right (bottom screen).
 void Place(QWidget* window, int half) {
     if (window->isFullScreen()) {
         window->showNormal();
@@ -139,18 +145,19 @@ void Place(QWidget* window, int half) {
                      SWP_NOACTIVATE | SWP_FRAMECHANGED);
         return;
     }
-    // Physical pixels: no rounding from Qt's high-DPI scaling, the halves meet exactly.
+    // Physical pixels: no rounding from Qt's high-DPI scaling, the windows meet exactly.
     const RECT r = MonitorRect(DisplayName());
     const int width = r.right - r.left;
-    const int left = r.left + (half == 0 ? 0 : width / 2);
-    const int w = half == 0 ? width / 2 : width - width / 2;
+    const int split = TopWidth(width);
+    const int left = r.left + (half == 0 ? 0 : split);
+    const int w = half == 0 ? split : width - split;
     SetWindowPos(hwnd, HWND_TOP, left, r.top, w,
                  r.bottom - r.top, SWP_NOACTIVATE | SWP_FRAMECHANGED);
 #else
     const QRect g = QGuiApplication::primaryScreen()->geometry();
-    const int w = g.width() / 2;
-    window->setGeometry(g.x() + (half == 0 ? 0 : w), g.y(), half == 0 ? w : g.width() - w,
-                        g.height());
+    const int split = TopWidth(g.width());
+    window->setGeometry(g.x() + (half == 0 ? 0 : split), g.y(),
+                        half == 0 ? split : g.width() - split, g.height());
 #endif
 }
 
@@ -169,7 +176,7 @@ void OnLayoutRead() {
     }
     if (!saved_layout) {
         saved_layout = Settings::values.layout_option.GetValue();
-        LOG_INFO(Frontend, "Gamestream: top screen on the left half, bottom screen on the right");
+        LOG_INFO(Frontend, "Gamestream: top screen on the left (400/720), bottom screen on the right (320/720)");
     }
     Settings::values.layout_option.SetValue(Settings::LayoutOption::SeparateWindows);
 }
