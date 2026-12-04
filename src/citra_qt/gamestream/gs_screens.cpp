@@ -12,6 +12,8 @@
 #include <QString>
 #include <QWidget>
 #include "citra_qt/gamestream/gs_screens.h"
+#include "citra_qt/uisettings.h"
+#include "common/gamestream.h"
 #include "common/logging/log.h"
 
 #ifdef _WIN32
@@ -301,46 +303,161 @@ void Place(QWidget* window, int which) {
 #endif
 }
 
+// Hidden mode: the window keeps rendering but sits outside every display, small, and out of
+// the taskbar; Gamestream takes the screens from the shared textures instead.
+void Hide(QWidget* window) {
+    if (window->isFullScreen()) {
+        window->showNormal();
+    }
+    // Placed out of sight before it is shown, so that it never appears on a display.
+    window->setGeometry(-10000, -10000, 400, 240);
+#ifdef _WIN32
+    const auto hwnd = reinterpret_cast<HWND>(window->winId()); // native window, not shown yet
+    const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    const LONG_PTR hidden = (ex & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    if (hidden != ex) {
+        if (IsWindowVisible(hwnd)) {
+            ShowWindow(hwnd, SW_HIDE); // the taskbar notices the new style on the next show
+        }
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, hidden);
+    }
+#endif
+    window->show();
+#ifdef _WIN32
+    const int left = GetSystemMetrics(SM_XVIRTUALSCREEN) - 2000;
+    const int top = GetSystemMetrics(SM_YVIRTUALSCREEN) - 2000;
+    SetWindowPos(hwnd, HWND_BOTTOM, left, top, 400, 240, SWP_NOACTIVATE);
+#endif
+}
+
+bool Flag(const char* name, const char* variable) {
+    return QCoreApplication::arguments().contains(QStringLiteral("--%1").arg(QLatin1String(name))) ||
+           qEnvironmentVariable(variable).trimmed() == QStringLiteral("1");
+}
+
+std::optional<bool> saved_rpc_server;
+std::optional<bool> saved_background_pause;
+std::optional<bool> saved_background_mute;
+bool options_read = false;
+
+void ReadOptions() {
+    if (options_read) {
+        return;
+    }
+    options_read = true;
+    Options options;
+    const std::string share = Option("gs-share", "GS_SHARE").toStdString();
+    if (!share.empty()) {
+        if (IsValidShareName(share)) {
+            options.share_name = share;
+        } else {
+            LOG_ERROR(Frontend, "Gamestream: share name {} refused ([A-Za-z0-9_-], 40 at most)",
+                      share);
+        }
+    }
+    options.hidden = Flag("gs-hidden", "GS_HIDDEN");
+    options.rpc_input_only = Flag("gs-rpc-input-only", "GS_RPC_INPUT_ONLY");
+    SetOptions(options);
+    if (!options.share_name.empty() || options.hidden || options.rpc_input_only) {
+        LOG_INFO(Frontend, "Gamestream: share {}, hidden {}, RPC input only {}",
+                 options.share_name.empty() ? "off" : options.share_name, options.hidden,
+                 options.rpc_input_only);
+    }
+}
+
 } // namespace
 
 bool Active() {
-    if (qEnvironmentVariable("GS_SPLIT").trimmed() == QStringLiteral("1")) {
-        return true;
-    }
-    return QCoreApplication::arguments().contains(QStringLiteral("--gs-split"));
+    return Flag("gs-split", "GS_SPLIT");
 }
 
-void OnLayoutRead() {
-    if (!Active()) {
-        return;
-    }
-    if (!saved_layout) {
-        saved_layout = Settings::values.layout_option.GetValue();
-        LOG_INFO(Frontend, "Gamestream: top and bottom screens in two borderless windows");
-    }
-    Settings::values.layout_option.SetValue(Settings::LayoutOption::SeparateWindows);
+bool ManagesWindows() {
+    return Active() || GetOptions().hidden;
 }
 
-SavedLayoutScope::SavedLayoutScope() {
-    if (Active() && saved_layout) {
-        forced = Settings::values.layout_option.GetValue();
+void OnConfigRead() {
+    ReadOptions();
+    const Options& options = GetOptions();
+    if (Active()) {
+        if (!saved_layout) {
+            saved_layout = Settings::values.layout_option.GetValue();
+            LOG_INFO(Frontend, "Gamestream: top and bottom screens in two borderless windows");
+        }
+        Settings::values.layout_option.SetValue(Settings::LayoutOption::SeparateWindows);
+    }
+    if (options.rpc_input_only) {
+        if (!saved_rpc_server) {
+            saved_rpc_server = Settings::values.enable_rpc_server.GetValue();
+        }
+        Settings::values.enable_rpc_server.SetValue(true);
+    }
+    if (!options.share_name.empty() || options.hidden) {
+        // The game keeps running (and playing sound) while its window is never in front.
+        if (!saved_background_pause) {
+            saved_background_pause = UISettings::values.pause_when_in_background.GetValue();
+            saved_background_mute = UISettings::values.mute_when_in_background.GetValue();
+        }
+        UISettings::values.pause_when_in_background.SetValue(false);
+        UISettings::values.mute_when_in_background.SetValue(false);
+    }
+}
+
+SavedSettingsScope::SavedSettingsScope() {
+    if (saved_layout) {
+        forced_layout = Settings::values.layout_option.GetValue();
         Settings::values.layout_option.SetValue(*saved_layout);
     }
+    if (saved_rpc_server) {
+        forced_rpc_server = Settings::values.enable_rpc_server.GetValue();
+        Settings::values.enable_rpc_server.SetValue(*saved_rpc_server);
+    }
+    if (saved_background_pause) {
+        forced_background_pause = UISettings::values.pause_when_in_background.GetValue();
+        forced_background_mute = UISettings::values.mute_when_in_background.GetValue();
+        UISettings::values.pause_when_in_background.SetValue(*saved_background_pause);
+        UISettings::values.mute_when_in_background.SetValue(*saved_background_mute);
+    }
 }
 
-SavedLayoutScope::~SavedLayoutScope() {
-    if (forced) {
-        Settings::values.layout_option.SetValue(*forced);
+SavedSettingsScope::~SavedSettingsScope() {
+    if (forced_layout) {
+        Settings::values.layout_option.SetValue(*forced_layout);
     }
+    if (forced_rpc_server) {
+        Settings::values.enable_rpc_server.SetValue(*forced_rpc_server);
+    }
+    if (forced_background_pause) {
+        UISettings::values.pause_when_in_background.SetValue(*forced_background_pause);
+        UISettings::values.mute_when_in_background.SetValue(*forced_background_mute);
+    }
+}
+
+bool ShowMainWindow(QWidget* main) {
+    ReadOptions();
+    if (!GetOptions().hidden) {
+        return false;
+    }
+    Hide(main);
+    return true;
 }
 
 bool PlaceWindows(QWidget* main, QWidget* secondary) {
-    if (!Active()) {
+    if (!ManagesWindows()) {
         return false;
     }
     if (auto* main_window = qobject_cast<QMainWindow*>(main)) {
         main_window->menuBar()->hide();
         main_window->statusBar()->hide();
+    }
+    if (GetOptions().hidden) {
+        Hide(main);
+        if (secondary && secondary->isVisible()) {
+            Hide(secondary);
+        }
+        return true;
+    }
+    if (!secondary) {
+        return false;
     }
     Place(main, 0);
     Place(secondary, 1);

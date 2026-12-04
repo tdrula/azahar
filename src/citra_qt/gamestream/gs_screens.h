@@ -19,6 +19,9 @@
 // an edge); where they were left is remembered per screen arrangement in
 // user/config/gamestream-windows.ini (delete it to go back to the default placement).
 //
+// With --gs-share=NAME (screens given to Gamestream as shared textures, see common/gamestream.h)
+// and --gs-hidden, no window is shown at all: Gamestream takes the screens from the textures.
+//
 // Everything lives in this file and gs_screens.cpp; upstream files only call these functions.
 
 #pragma once
@@ -30,24 +33,36 @@ class QWidget;
 
 namespace Gamestream {
 
-/// True when Gamestream asked for the split mode.
+/// True when Gamestream asked for the split mode (--gs-split).
 bool Active();
 
-/// After qt-config.ini is read: remembers the saved layout and switches to Separate Windows.
-void OnLayoutRead();
+/// True when this module places the game windows (split mode, or hidden with --gs-hidden).
+bool ManagesWindows();
 
-/// Around writing qt-config.ini: the saved layout is written, not the forced one.
-class SavedLayoutScope {
+/// After qt-config.ini is read: reads the Gamestream options (--gs-share, --gs-hidden,
+/// --gs-rpc-input-only, see common/gamestream.h) and applies them to this run's settings.
+void OnConfigRead();
+
+/// Around writing qt-config.ini: the saved settings are written, not the ones forced for this run.
+class SavedSettingsScope {
 public:
-    SavedLayoutScope();
-    ~SavedLayoutScope();
+    SavedSettingsScope();
+    ~SavedSettingsScope();
 
 private:
-    std::optional<Settings::LayoutOption> forced;
+    std::optional<Settings::LayoutOption> forced_layout;
+    std::optional<bool> forced_rpc_server;
+    std::optional<bool> forced_background_pause;
+    std::optional<bool> forced_background_mute;
 };
 
-/// Puts `main` (top screen) on the left 400/720 and `secondary` (bottom screen) on the right 320/720,
-/// both borderless. Returns false (and does nothing) when not Active().
+/// At startup: shows the main window out of sight in hidden mode and returns true; returns false
+/// (the caller shows it as usual) otherwise.
+bool ShowMainWindow(QWidget* main);
+
+/// Split mode: `main` (top screen) on the left 400/720 and `secondary` (bottom screen) on the
+/// right 320/720, borderless. Hidden mode: both out of sight. Returns false (and does nothing)
+/// when neither is asked.
 bool PlaceWindows(QWidget* main, QWidget* secondary);
 
 } // namespace Gamestream

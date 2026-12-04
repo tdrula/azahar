@@ -2868,7 +2868,7 @@ void GMainWindow::ShowFullscreen() {
                                      ? static_cast<QWidget*>(this)
                                      : static_cast<QWidget*>(render_window),
                                  secondary_window)) {
-        return; // Gamestream: two half-screen windows instead of fullscreen
+        return; // Gamestream: its own window placement instead of fullscreen
     }
     if (ui->action_Single_Window_Mode->isChecked()) {
         UISettings::values.geometry = saveGeometry();
@@ -2940,8 +2940,8 @@ void GMainWindow::UpdateSecondaryWindowVisibility() {
         UISettings::values.secondarywindow_geometry = secondary_window->saveGeometry();
         secondary_window->hide();
     }
-    if (Gamestream::Active()) {
-        ShowFullscreen(); // places both windows on their half of the screen
+    if (Gamestream::ManagesWindows()) {
+        ShowFullscreen(); // places both windows (or hides them) for Gamestream
     }
     // make sure focus is on primary window whenever this changes
     if (UISettings::values.single_window_mode.GetValue()) {
@@ -4896,7 +4896,9 @@ int LaunchQtFrontend(int argc, char* argv[]) {
     system.RegisterMicPermissionCheck(&AppleAuthorization::CheckAuthorizationForMicrophone);
 #endif
 
-    main_window.show();
+    if (!Gamestream::ShowMainWindow(&main_window)) {
+        main_window.show();
+    }
 
     QObject::connect(&app, &QGuiApplication::applicationStateChanged, &main_window,
                      &GMainWindow::OnAppFocusStateChanged);
