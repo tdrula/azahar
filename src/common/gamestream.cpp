@@ -39,6 +39,20 @@ void OnShareFailed(std::function<void()> callback) {
     failure_callback = std::move(callback);
 }
 
+namespace {
+std::atomic<std::uint32_t> configured_resolution{0}; // factor + 1, 0 = never changed
+}
+
+void RememberConfiguredResolution(std::uint32_t factor) {
+    std::uint32_t expected = 0;
+    configured_resolution.compare_exchange_strong(expected, factor + 1); // only the first one
+}
+
+std::optional<std::uint32_t> ConfiguredResolution() {
+    const std::uint32_t value = configured_resolution.load();
+    return value == 0 ? std::nullopt : std::optional<std::uint32_t>{value - 1};
+}
+
 bool HiddenActive() {
     return options.hidden && !ShareFailed();
 }

@@ -54,6 +54,7 @@ private:
     std::optional<bool> forced_rpc_server;
     std::optional<bool> forced_background_pause;
     std::optional<bool> forced_background_mute;
+    std::optional<std::uint32_t> forced_resolution;
 };
 
 /// At startup: shows the main window out of sight in hidden mode and returns true; returns false

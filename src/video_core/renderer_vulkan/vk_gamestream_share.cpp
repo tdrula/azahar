@@ -153,6 +153,14 @@ void RendererVulkan::GamestreamShare() {
         }
     }
 
+    // Section 6: drawn at the size the devices show (for this run only).
+    if (const std::uint32_t wanted = share.publisher->WantedScale();
+        wanted != 0 && wanted != Settings::values.resolution_factor.GetValue()) {
+        Gamestream::RememberConfiguredResolution(Settings::values.resolution_factor.GetValue());
+        LOG_INFO(Render_Vulkan, "Gamestream: resolution factor {} for the devices", wanted);
+        Settings::values.resolution_factor.SetValue(wanted); // the rasterizer follows next frame
+    }
+
     // Like the window: nothing new to show, nothing to draw.
     if (Settings::values.use_skip_duplicate_frames.GetValue() &&
         !Core::PerfStats::game_frames_updated) {

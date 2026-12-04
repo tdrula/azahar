@@ -6,7 +6,9 @@
 
 #ifdef _WIN32
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstring>
 #include <condition_variable>
 #include <mutex>
@@ -80,6 +82,39 @@ struct ScreenPublisher::Impl {
     bool stop = false;
     std::thread worker;
 
+    HANDLE want_mapping = nullptr;
+    const volatile std::uint32_t* want = nullptr;
+    std::chrono::steady_clock::time_point next_want_check{};
+    std::uint32_t wanted_scale = 0;
+
+    std::uint32_t WantedScale() {
+        const auto now = std::chrono::steady_clock::now();
+        if (now < next_want_check) {
+            return wanted_scale;
+        }
+        next_want_check = now + std::chrono::milliseconds(500);
+        if (!want) { // Gamestream may create it after the launch
+            const std::wstring section = L"Local\\" + Widen(name) + L"-want";
+            want_mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, section.c_str());
+            if (!want_mapping) {
+                return wanted_scale = 0;
+            }
+            want = static_cast<const volatile std::uint32_t*>(
+                MapViewOfFile(want_mapping, FILE_MAP_READ, 0, 0, 16));
+            if (!want) {
+                CloseHandle(want_mapping);
+                want_mapping = nullptr;
+                return wanted_scale = 0;
+            }
+        }
+        if (want[0] != 0x54575347 /* 'GSWT' */ || want[1] != 1) {
+            return wanted_scale = 0;
+        }
+        const std::uint32_t main = want[2], second = want[3];
+        const std::uint32_t scale = (std::max)(main, second);
+        return wanted_scale = scale == 0 ? 0 : (std::min)(scale, 10u);
+    }
+
     explicit Impl(const std::string& name_) : name{name_} {
         const std::wstring section = L"Local\\" + Widen(name);
         mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, HeaderSize,
@@ -133,6 +168,12 @@ struct ScreenPublisher::Impl {
             if (screen.handle) {
                 CloseHandle(screen.handle);
             }
+        }
+        if (want) {
+            UnmapViewOfFile(const_cast<std::uint32_t*>(want));
+        }
+        if (want_mapping) {
+            CloseHandle(want_mapping);
         }
         if (header) {
             header->magic = 0;
@@ -255,6 +296,10 @@ bool ScreenPublisher::IsReady() const {
     return impl->Ready();
 }
 
+std::uint32_t ScreenPublisher::WantedScale() {
+    return impl->WantedScale();
+}
+
 void ScreenPublisher::Publish(int screen, std::uint32_t width, std::uint32_t height,
                               std::uint32_t format, const void* pixels, std::uint32_t row_pitch,
                               std::function<void()> release) {
@@ -285,6 +330,9 @@ ScreenPublisher::ScreenPublisher(const std::string&) {}
 ScreenPublisher::~ScreenPublisher() = default;
 bool ScreenPublisher::IsReady() const {
     return false;
+}
+std::uint32_t ScreenPublisher::WantedScale() {
+    return 0;
 }
 void ScreenPublisher::Publish(int, std::uint32_t, std::uint32_t, std::uint32_t, const void*,
                               std::uint32_t, std::function<void()> release) {

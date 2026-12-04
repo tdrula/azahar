@@ -431,6 +431,10 @@ SavedSettingsScope::SavedSettingsScope() {
         forced_rpc_server = Settings::values.enable_rpc_server.GetValue();
         Settings::values.enable_rpc_server.SetValue(*saved_rpc_server);
     }
+    if (const auto configured = ConfiguredResolution()) {
+        forced_resolution = Settings::values.resolution_factor.GetValue();
+        Settings::values.resolution_factor.SetValue(*configured);
+    }
     if (saved_background_pause) {
         forced_background_pause = UISettings::values.pause_when_in_background.GetValue();
         forced_background_mute = UISettings::values.mute_when_in_background.GetValue();
@@ -445,6 +449,9 @@ SavedSettingsScope::~SavedSettingsScope() {
     }
     if (forced_rpc_server) {
         Settings::values.enable_rpc_server.SetValue(*forced_rpc_server);
+    }
+    if (forced_resolution) {
+        Settings::values.resolution_factor.SetValue(*forced_resolution);
     }
     if (forced_background_pause) {
         UISettings::values.pause_when_in_background.SetValue(*forced_background_pause);

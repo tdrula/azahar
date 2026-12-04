@@ -9,7 +9,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace Gamestream {
@@ -38,6 +40,11 @@ void OnShareFailed(std::function<void()> callback);
 /// Options in effect now: hidden and RPC-only input only while sharing has not failed.
 bool HiddenActive();
 bool RpcInputOnlyActive();
+
+/// The resolution factor of qt-config.ini, once Gamestream changed it for this run (section 6
+/// of the contract); the frontend writes this one back instead of the session's.
+void RememberConfiguredResolution(std::uint32_t factor);
+std::optional<std::uint32_t> ConfiguredResolution();
 
 /// Name accepted for --gs-share: [A-Za-z0-9_-], 1 to 40 characters.
 bool IsValidShareName(const std::string& name);
