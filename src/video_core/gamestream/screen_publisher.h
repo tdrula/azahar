@@ -36,6 +36,10 @@ public:
     void Publish(int screen, std::uint32_t width, std::uint32_t height, std::uint32_t format,
                  const void* pixels, std::uint32_t row_pitch, std::function<void()> release);
 
+    /// Resolution factor Gamestream asks for (Local\NAME-want, 'GSWT' v1: max(main, second)),
+    /// read at most twice a second; 0 while it asks for nothing.
+    std::uint32_t WantedScale();
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl;
