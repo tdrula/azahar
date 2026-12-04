@@ -66,6 +66,8 @@ struct PresentUniformData {
 static_assert(sizeof(PresentUniformData) == 112,
               "PresentUniformData does not structure in shader!");
 
+struct GamestreamShareState; // Gamestream fork, vk_gamestream_share.cpp
+
 class RendererVulkan : public VideoCore::RendererBase {
     static constexpr std::size_t PRESENT_PIPELINES = 3;
 
@@ -155,6 +157,11 @@ private:
     bool secondaryWindowEnabled;
     bool screenRendered;
     u64 previous_game_frame_tick{};
+
+    // Gamestream fork (vk_gamestream_share.cpp): the 3DS screens shared with Gamestream.
+    void GamestreamShare();
+    std::unique_ptr<GamestreamShareState, void (*)(GamestreamShareState*)> gs_share{
+        nullptr, nullptr};
 };
 
 } // namespace Vulkan

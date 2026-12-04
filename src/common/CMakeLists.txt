@@ -33,6 +33,8 @@ add_library(citra_common STATIC EXCLUDE_FROM_ALL
     file_derived.cpp
     file_derived.h
     file_util.cpp
+    gamestream.cpp
+    gamestream.h
     file_util.h
     hash.h
     hacks/hack_list.h

@@ -9,6 +9,7 @@
 #include <boost/serialization/shared_ptr.hpp>
 #include <boost/serialization/unique_ptr.hpp>
 #include "common/archives.h"
+#include "common/gamestream.h"
 #include "common/logging/log.h"
 #include "core/3ds.h"
 #include "core/core.h"
@@ -218,11 +219,18 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
         state.gpio14.Assign(buttons[Gpio14 - BUTTON_HID_BEGIN]->GetStatus());
 
         const InputOverride input = GetInputOverride();
+        const bool rpc_only = Gamestream::GetOptions().rpc_input_only;
+        if (rpc_only) {
+            state.hex = 0; // Gamestream: only the RPC input drives the game
+        }
         state.hex |= input.buttons;
 
         // Get current circle pad position and update circle pad direction
         float circle_pad_x_f, circle_pad_y_f;
         std::tie(circle_pad_x_f, circle_pad_y_f) = circle_pad->GetStatus();
+        if (rpc_only) {
+            circle_pad_x_f = circle_pad_y_f = 0.0f;
+        }
 
         // xperia64: 0x9A seems to be the calibrated limit of the circle pad
         // Verified by using Input Redirector with very large-value digital inputs
@@ -297,6 +305,9 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
         }
         if (!pressed && controller_touch_device) {
             std::tie(x, y, pressed) = controller_touch_device->GetStatus();
+        }
+        if (rpc_only) {
+            pressed = false;
         }
         touch_entry.x = static_cast<u16>(x * Core::kScreenBottomWidth);
         touch_entry.y = static_cast<u16>(y * Core::kScreenBottomHeight);

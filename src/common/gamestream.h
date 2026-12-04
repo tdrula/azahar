@@ -1,0 +1,33 @@
+// Copyright 2026 Azahar Emulator Project
+// Licensed under GPLv3 or any later version
+// Refer to the LICENSE.txt file included.
+
+// Gamestream fork: options given by the Gamestream host when it launches Azahar. Filled once by
+// the frontend (src/citra_qt/gamestream) from the command line and the environment, read by the
+// core (input, RPC) and the renderer (screen sharing). All defaults mean "behave like upstream".
+// Contract with the host: docs/emulator-screens.md in the Gamestream repository.
+
+#pragma once
+
+#include <string>
+
+namespace Gamestream {
+
+struct Options {
+    /// --gs-share=NAME: both 3DS screens shared with Gamestream as D3D11 textures (Local\NAME-*).
+    std::string share_name;
+    /// --gs-hidden: no game window visible on the desktop, rendering continues.
+    bool hidden = false;
+    /// --gs-rpc-input-only: only the RPC SetInput request drives the game (it replaces, not adds),
+    /// the RPC server is on for this run and listens on 127.0.0.1 only.
+    bool rpc_input_only = false;
+};
+
+/// The options of this run (all off until the frontend sets them).
+const Options& GetOptions();
+void SetOptions(const Options& options);
+
+/// Name accepted for --gs-share: [A-Za-z0-9_-], 1 to 40 characters.
+bool IsValidShareName(const std::string& name);
+
+} // namespace Gamestream

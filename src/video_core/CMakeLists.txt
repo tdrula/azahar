@@ -161,6 +161,7 @@ if (ENABLE_VULKAN)
         renderer_vulkan/renderer_vulkan.cpp
         renderer_vulkan/renderer_vulkan.h
         renderer_vulkan/vk_blit_helper.cpp
+        renderer_vulkan/vk_gamestream_share.cpp
         renderer_vulkan/vk_blit_helper.h
         renderer_vulkan/vk_common.cpp
         renderer_vulkan/vk_common.h
@@ -207,6 +208,15 @@ endif()
 
 if(ENABLE_SDL2)
     target_link_libraries(video_core PRIVATE SDL2::SDL2)
+endif()
+
+# Gamestream fork: the 3DS screens shared with the Gamestream host
+target_sources(video_core PRIVATE
+    gamestream/screen_publisher.cpp
+    gamestream/screen_publisher.h
+)
+if (WIN32)
+    target_link_libraries(video_core PRIVATE d3d11 dxgi)
 endif()
 
 add_dependencies(video_core host_shaders)

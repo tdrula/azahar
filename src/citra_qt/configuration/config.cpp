@@ -293,6 +293,7 @@ void QtConfig::ReadValues() {
     ReadAudioValues();
     ReadSystemValues();
     ReadUtilityValues();
+    Gamestream::OnConfigRead();
 }
 
 void QtConfig::ReadAudioValues() {
@@ -558,7 +559,6 @@ void QtConfig::ReadLayoutValues() {
     ReadGlobalSetting(Settings::values.pp_shader_name);
     ReadGlobalSetting(Settings::values.anaglyph_shader_name);
     ReadGlobalSetting(Settings::values.layout_option);
-    Gamestream::OnLayoutRead();
     ReadGlobalSetting(Settings::values.swap_screen);
     ReadGlobalSetting(Settings::values.upright_screen);
     ReadGlobalSetting(Settings::values.large_screen_proportion);
@@ -944,6 +944,7 @@ void QtConfig::ReadWebServiceValues() {
 }
 
 void QtConfig::SaveValues() {
+    const Gamestream::SavedSettingsScope gamestream_settings;
     if (global) {
         SaveControlValues();
         SaveCameraValues();
@@ -1157,10 +1158,7 @@ void QtConfig::SaveLayoutValues() {
     WriteGlobalSetting(Settings::values.filter_mode);
     WriteGlobalSetting(Settings::values.pp_shader_name);
     WriteGlobalSetting(Settings::values.anaglyph_shader_name);
-    {
-        Gamestream::SavedLayoutScope gamestream_layout;
-        WriteGlobalSetting(Settings::values.layout_option);
-    }
+    WriteGlobalSetting(Settings::values.layout_option);
     WriteGlobalSetting(Settings::values.swap_screen);
     WriteGlobalSetting(Settings::values.upright_screen);
     WriteGlobalSetting(Settings::values.large_screen_proportion);
