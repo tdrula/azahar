@@ -17,9 +17,6 @@
 #include "core/perf_stats.h"
 #include "video_core/gamestream/screen_publisher.h"
 #include "video_core/renderer_vulkan/renderer_vulkan.h"
-#include "video_core/renderer_vulkan/vk_instance.h"
-#include "video_core/renderer_vulkan/vk_present_window.h"
-#include "video_core/renderer_vulkan/vk_scheduler.h"
 
 #include <vk_mem_alloc.h>
 
