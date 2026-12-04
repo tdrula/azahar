@@ -87,6 +87,15 @@ private:
     vk::RenderPass present_renderpass;
     std::vector<Frame> swap_chain;
     std::queue<Frame*> free_queue;
+
+public:
+    /// Gamestream fork: true when GetRenderFrame would not wait for a presentation.
+    bool HasFreeFrame() {
+        std::scoped_lock lock{free_mutex};
+        return !use_present_thread || !free_queue.empty();
+    }
+
+private:
     std::queue<Frame*> present_queue;
     std::condition_variable free_cv;
     std::condition_variable recreate_surface_cv;
