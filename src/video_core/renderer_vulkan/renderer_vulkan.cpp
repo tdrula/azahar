@@ -1146,16 +1146,22 @@ void RendererVulkan::SwapBuffers() {
 
     const Layout::FramebufferLayout& layout = render_window.GetFramebufferLayout();
     PrepareRendertarget();
-    // Gamestream fork: with --gs-hidden nobody sees the windows, and presenting to them would wait
-    // for the vertical blank of a screen that nobody captures (the game then ran at ~10 fps).
-    // The frame limiter keeps the pace instead; the shared screens are submitted by the Flush below.
-    const bool windows_unseen = GamestreamShare() && Gamestream::HiddenActive();
+    // Gamestream fork: while the screens are shared, the windows are only for the PC screen, which
+    // Gamestream does not capture: waiting for its vertical blank slowed the game to ~10 fps. So a
+    // window is drawn only when it has a free frame (never with --gs-hidden), and the frame limiter
+    // keeps the pace; the shared screens are submitted by the Flush below.
+    const bool sharing = GamestreamShare();
+    const bool windows_unseen = sharing && Gamestream::HiddenActive();
+    const auto draw_window = [&](PresentWindow& window) {
+        return !sharing || (!windows_unseen && window.HasFreeFrame());
+    };
     RenderScreenshot();
     isSecondaryWindow = false;
-    if (windows_unseen) {
-        Core::PerfStats::game_frames_updated = false;
-    } else {
+    if (draw_window(main_present_window)) {
         RenderToWindow(main_present_window, layout, false);
+    }
+    if (sharing) {
+        Core::PerfStats::game_frames_updated = false;
     }
 #ifndef ANDROID
     if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
@@ -1166,8 +1172,11 @@ void RendererVulkan::SwapBuffers() {
                 secondary_present_window_ptr = std::make_unique<PresentWindow>(
                     *secondary_window, instance, scheduler, IsLowRefreshRate());
             }
-            isSecondaryWindow = true;
-            RenderToWindow(*secondary_present_window_ptr, secondary_layout, false);
+            if (draw_window(*secondary_present_window_ptr)) {
+                isSecondaryWindow = true;
+                Core::PerfStats::game_frames_updated = true; // also drawn when the main one is not
+                RenderToWindow(*secondary_present_window_ptr, secondary_layout, false);
+            }
         }
         secondary_window->PollEvents();
     }
