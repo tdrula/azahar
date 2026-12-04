@@ -18,7 +18,9 @@
 #include <algorithm>
 #include <string>
 #include <QAbstractNativeEventFilter>
+#include <QPointer>
 #include <QSettings>
+#include <QTimer>
 #include <windows.h>
 #include <windowsx.h>
 #include "common/file_util.h"
@@ -133,6 +135,21 @@ int TopWidth(int width) {
 // Alt + drag near an edge resizes it. Without Alt, the mouse is the game's (touch screen).
 // Where they were left is remembered per screen arrangement in gamestream-windows.ini.
 HWND windows[2] = {nullptr, nullptr};
+QPointer<QWidget> widgets[2];
+
+void Place(QWidget* window, int which);
+
+// Gamestream may resize the PC screen after Azahar started (the screen follows the device that
+// connects): both windows are put back where they belong on the new screen.
+void ReplaceAfterDisplayChange() {
+    QTimer::singleShot(300, [] {
+        for (int i = 0; i < 2; ++i) {
+            if (widgets[i] && widgets[i]->isVisible()) {
+                Place(widgets[i], i);
+            }
+        }
+    });
+}
 
 struct Arrangement {
     QString key;      // e.g. "split-3840x1280" or "two-3840x2160-1920x1080"
@@ -235,6 +252,11 @@ public:
         case WM_EXITSIZEMOVE:
             SaveWindowRects();
             break;
+        case WM_DISPLAYCHANGE:
+            if (msg->hwnd == windows[0]) {
+                ReplaceAfterDisplayChange();
+            }
+            break;
         default:
             break;
         }
@@ -261,6 +283,7 @@ void Place(QWidget* window, int which) {
     // WM_NCCALCSIZE gives it no thickness.
     const auto hwnd = reinterpret_cast<HWND>(window->winId());
     windows[which] = hwnd;
+    widgets[which] = window;
     const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     const LONG_PTR borderless = (style & ~(WS_CAPTION | WS_SYSMENU | WS_MAXIMIZEBOX)) | WS_THICKFRAME;
     if (borderless != style) {
