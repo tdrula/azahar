@@ -102,10 +102,10 @@ struct GamestreamShareState {
     }
 };
 
-void RendererVulkan::GamestreamShare() {
+bool RendererVulkan::GamestreamShare() {
     const auto& options = Gamestream::GetOptions();
     if (options.share_name.empty()) {
-        return;
+        return false;
     }
     if (!gs_share) {
         gs_share = decltype(gs_share){new GamestreamShareState(instance),
@@ -124,7 +124,7 @@ void RendererVulkan::GamestreamShare() {
                       static_cast<int>(main_present_window.GetSurfaceFormat()));
             gs_share->disabled = true;
             Gamestream::ReportShareFailed();
-            return;
+            return false;
         }
         gs_share->publisher = std::make_unique<Gamestream::ScreenPublisher>(options.share_name);
         gs_share->disabled = !gs_share->publisher->IsReady();
@@ -133,7 +133,7 @@ void RendererVulkan::GamestreamShare() {
         }
     }
     if (gs_share->disabled) {
-        return;
+        return false;
     }
     GamestreamShareState& share = *gs_share;
 
@@ -161,7 +161,7 @@ void RendererVulkan::GamestreamShare() {
     // Like the window: nothing new to show, nothing to draw.
     if (Settings::values.use_skip_duplicate_frames.GetValue() &&
         !Core::PerfStats::game_frames_updated) {
-        return;
+        return true;
     }
 
     // 2. This frame's screens, drawn alone at the internal resolution.
@@ -185,7 +185,7 @@ void RendererVulkan::GamestreamShare() {
             LOG_ERROR(Render_Vulkan, "Gamestream: staging buffer not allocated");
             share.disabled = true;
             Gamestream::ReportShareFailed();
-            return;
+            return false;
         }
 
         Frame& frame = share.frames[s];
@@ -254,6 +254,7 @@ void RendererVulkan::GamestreamShare() {
         slot->tick = scheduler.CurrentTick();
         slot->state = Gpu;
     }
+    return true;
 }
 
 } // namespace Vulkan

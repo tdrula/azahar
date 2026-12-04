@@ -3,6 +3,7 @@
 // Refer to the LICENSE.txt file included.
 
 #include "common/assert.h"
+#include "common/gamestream.h"
 #include "common/logging/log.h"
 #include "common/memory_detect.h"
 #include "common/microprofile.h"
@@ -1145,20 +1146,29 @@ void RendererVulkan::SwapBuffers() {
 
     const Layout::FramebufferLayout& layout = render_window.GetFramebufferLayout();
     PrepareRendertarget();
-    GamestreamShare();
+    // Gamestream fork: with --gs-hidden nobody sees the windows, and presenting to them would wait
+    // for the vertical blank of a screen that nobody captures (the game then ran at ~10 fps).
+    // The frame limiter keeps the pace instead; the shared screens are submitted by the Flush below.
+    const bool windows_unseen = GamestreamShare() && Gamestream::HiddenActive();
     RenderScreenshot();
     isSecondaryWindow = false;
-    RenderToWindow(main_present_window, layout, false);
+    if (windows_unseen) {
+        Core::PerfStats::game_frames_updated = false;
+    } else {
+        RenderToWindow(main_present_window, layout, false);
+    }
 #ifndef ANDROID
     if (Settings::values.layout_option.GetValue() == Settings::LayoutOption::SeparateWindows) {
         ASSERT(secondary_window);
-        const auto& secondary_layout = secondary_window->GetFramebufferLayout();
-        if (!secondary_present_window_ptr) {
-            secondary_present_window_ptr = std::make_unique<PresentWindow>(
-                *secondary_window, instance, scheduler, IsLowRefreshRate());
+        if (!windows_unseen) {
+            const auto& secondary_layout = secondary_window->GetFramebufferLayout();
+            if (!secondary_present_window_ptr) {
+                secondary_present_window_ptr = std::make_unique<PresentWindow>(
+                    *secondary_window, instance, scheduler, IsLowRefreshRate());
+            }
+            isSecondaryWindow = true;
+            RenderToWindow(*secondary_present_window_ptr, secondary_layout, false);
         }
-        isSecondaryWindow = true;
-        RenderToWindow(*secondary_present_window_ptr, secondary_layout, false);
         secondary_window->PollEvents();
     }
 #endif

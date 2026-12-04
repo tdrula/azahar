@@ -159,7 +159,8 @@ private:
     u64 previous_game_frame_tick{};
 
     // Gamestream fork (vk_gamestream_share.cpp): the 3DS screens shared with Gamestream.
-    void GamestreamShare();
+    /// True while the screens go to Gamestream (false when not asked for, or when it failed).
+    bool GamestreamShare();
     std::unique_ptr<GamestreamShareState, void (*)(GamestreamShareState*)> gs_share{
         nullptr, nullptr};
 };
