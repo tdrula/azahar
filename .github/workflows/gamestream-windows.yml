@@ -74,6 +74,6 @@ jobs:
           NAME="azahar-gamestream-windows-msvc-${TAG#gs-}"
           mkdir "$NAME" && cp -r build/bundle/* "$NAME"/
           powershell Compress-Archive "$NAME" "$NAME.zip"
-          gh release create "$TAG" "$NAME.zip" --target "$GITHUB_SHA" \
+          gh release create "$TAG" "$NAME.zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Azahar ${{ steps.ver.outputs.base }} + Gamestream (build ${{ github.run_number }})" \
             --notes "Azahar officiel ${{ steps.ver.outputs.base }} avec le mode deux écrans de Gamestream (src/citra_qt/gamestream). Commit $GITHUB_SHA."
