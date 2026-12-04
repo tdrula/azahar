@@ -3,12 +3,48 @@
 // Refer to the LICENSE.txt file included.
 
 #include <algorithm>
+#include <atomic>
+#include <mutex>
 #include "common/gamestream.h"
 
 namespace Gamestream {
 
 namespace {
 Options options;
+std::atomic<bool> share_failed{false};
+std::mutex callback_mutex;
+std::function<void()> failure_callback;
+} // namespace
+
+void ReportShareFailed() {
+    if (share_failed.exchange(true)) {
+        return;
+    }
+    std::function<void()> callback;
+    {
+        std::scoped_lock lock{callback_mutex};
+        callback = std::move(failure_callback);
+    }
+    if (callback) {
+        callback();
+    }
+}
+
+bool ShareFailed() {
+    return share_failed.load();
+}
+
+void OnShareFailed(std::function<void()> callback) {
+    std::scoped_lock lock{callback_mutex};
+    failure_callback = std::move(callback);
+}
+
+bool HiddenActive() {
+    return options.hidden && !ShareFailed();
+}
+
+bool RpcInputOnlyActive() {
+    return options.rpc_input_only && !ShareFailed();
 }
 
 const Options& GetOptions() {

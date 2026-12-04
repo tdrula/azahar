@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 
 namespace Gamestream {
@@ -26,6 +27,17 @@ struct Options {
 /// The options of this run (all off until the frontend sets them).
 const Options& GetOptions();
 void SetOptions(const Options& options);
+
+/// Sharing could not start (D3D11, renderer...): Gamestream falls back to capturing the PC
+/// screen, so hidden windows and RPC-only input are dropped for the rest of the run.
+void ReportShareFailed();
+bool ShareFailed();
+/// Called once, from the thread that reports the failure.
+void OnShareFailed(std::function<void()> callback);
+
+/// Options in effect now: hidden and RPC-only input only while sharing has not failed.
+bool HiddenActive();
+bool RpcInputOnlyActive();
 
 /// Name accepted for --gs-share: [A-Za-z0-9_-], 1 to 40 characters.
 bool IsValidShareName(const std::string& name);

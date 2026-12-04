@@ -6,6 +6,8 @@
 #include <QGuiApplication>
 #include <QMainWindow>
 #include <QMenuBar>
+#include <QMetaObject>
+#include <QPointer>
 #include <QRect>
 #include <QScreen>
 #include <QStatusBar>
@@ -20,7 +22,6 @@
 #include <algorithm>
 #include <string>
 #include <QAbstractNativeEventFilter>
-#include <QPointer>
 #include <QSettings>
 #include <QTimer>
 #include <windows.h>
@@ -285,6 +286,13 @@ void Place(QWidget* window, int which) {
     // WM_NCCALCSIZE gives it no thickness.
     const auto hwnd = reinterpret_cast<HWND>(window->winId());
     windows[which] = hwnd;
+    const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (ex & WS_EX_TOOLWINDOW) { // was hidden (screen sharing that failed): back in the taskbar
+        ShowWindow(hwnd, SW_HIDE);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE,
+                          (ex & ~(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) | WS_EX_APPWINDOW);
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    }
     widgets[which] = window;
     const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     const LONG_PTR borderless = (style & ~(WS_CAPTION | WS_SYSMENU | WS_MAXIMIZEBOX)) | WS_THICKFRAME;
@@ -339,6 +347,8 @@ std::optional<bool> saved_rpc_server;
 std::optional<bool> saved_background_pause;
 std::optional<bool> saved_background_mute;
 bool options_read = false;
+bool share_requested = false;
+QPointer<QWidget> last_main, last_secondary;
 
 void ReadOptions() {
     if (options_read) {
@@ -355,8 +365,17 @@ void ReadOptions() {
                       share);
         }
     }
-    options.hidden = Flag("gs-hidden", "GS_HIDDEN");
-    options.rpc_input_only = Flag("gs-rpc-input-only", "GS_RPC_INPUT_ONLY");
+    if (!options.share_name.empty() &&
+        Settings::values.graphics_api.GetValue() != Settings::GraphicsAPI::Vulkan) {
+        LOG_ERROR(Frontend, "Gamestream: screen sharing needs the Vulkan renderer");
+        options.share_name.clear();
+    }
+    // Hidden windows and RPC-only input only make sense while the screens are shared: without
+    // them Gamestream captures the PC screen, so the windows must be there and the input normal.
+    const bool sharing = !options.share_name.empty();
+    options.hidden = sharing && Flag("gs-hidden", "GS_HIDDEN");
+    options.rpc_input_only = sharing && Flag("gs-rpc-input-only", "GS_RPC_INPUT_ONLY");
+    share_requested = !Option("gs-share", "GS_SHARE").isEmpty();
     SetOptions(options);
     if (!options.share_name.empty() || options.hidden || options.rpc_input_only) {
         LOG_INFO(Frontend, "Gamestream: share {}, hidden {}, RPC input only {}",
@@ -368,11 +387,12 @@ void ReadOptions() {
 } // namespace
 
 bool Active() {
-    return Flag("gs-split", "GS_SPLIT");
+    // Asked for, or the fallback of a screen sharing that would not start.
+    return Flag("gs-split", "GS_SPLIT") || share_requested;
 }
 
 bool ManagesWindows() {
-    return Active() || GetOptions().hidden;
+    return Active() || HiddenActive();
 }
 
 void OnConfigRead() {
@@ -434,7 +454,7 @@ SavedSettingsScope::~SavedSettingsScope() {
 
 bool ShowMainWindow(QWidget* main) {
     ReadOptions();
-    if (!GetOptions().hidden) {
+    if (!HiddenActive()) {
         return false;
     }
     Hide(main);
@@ -449,7 +469,24 @@ bool PlaceWindows(QWidget* main, QWidget* secondary) {
         main_window->menuBar()->hide();
         main_window->statusBar()->hide();
     }
-    if (GetOptions().hidden) {
+    last_main = main;
+    last_secondary = secondary;
+    static const bool fallback_registered = [] {
+        OnShareFailed([] {
+            LOG_WARNING(Frontend, "Gamestream: screen sharing failed, windows shown on the screen");
+            QMetaObject::invokeMethod(
+                QCoreApplication::instance(),
+                [] {
+                    if (last_main) {
+                        PlaceWindows(last_main, last_secondary);
+                    }
+                },
+                Qt::QueuedConnection);
+        });
+        return true;
+    }();
+    (void)fallback_registered;
+    if (HiddenActive()) {
         Hide(main);
         if (secondary && secondary->isVisible()) {
             Hide(secondary);
