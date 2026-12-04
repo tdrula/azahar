@@ -126,10 +126,14 @@ void RendererVulkan::GamestreamShare() {
             LOG_ERROR(Render_Vulkan, "Gamestream: surface format {} not shareable",
                       static_cast<int>(main_present_window.GetSurfaceFormat()));
             gs_share->disabled = true;
+            Gamestream::ReportShareFailed();
             return;
         }
         gs_share->publisher = std::make_unique<Gamestream::ScreenPublisher>(options.share_name);
         gs_share->disabled = !gs_share->publisher->IsReady();
+        if (gs_share->disabled) {
+            Gamestream::ReportShareFailed();
+        }
     }
     if (gs_share->disabled) {
         return;
@@ -175,6 +179,7 @@ void RendererVulkan::GamestreamShare() {
         if (slot->size != size && !share.Allocate(*slot, size)) {
             LOG_ERROR(Render_Vulkan, "Gamestream: staging buffer not allocated");
             share.disabled = true;
+            Gamestream::ReportShareFailed();
             return;
         }
 

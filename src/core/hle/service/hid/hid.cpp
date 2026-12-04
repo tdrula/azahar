@@ -219,7 +219,7 @@ void Module::UpdatePadCallback(std::uintptr_t user_data, s64 cycles_late) {
         state.gpio14.Assign(buttons[Gpio14 - BUTTON_HID_BEGIN]->GetStatus());
 
         const InputOverride input = GetInputOverride();
-        const bool rpc_only = Gamestream::GetOptions().rpc_input_only;
+        const bool rpc_only = Gamestream::RpcInputOnlyActive();
         if (rpc_only) {
             state.hex = 0; // Gamestream: only the RPC input drives the game
         }
