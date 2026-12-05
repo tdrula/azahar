@@ -53,6 +53,18 @@ std::optional<std::uint32_t> ConfiguredResolution() {
     return value == 0 ? std::nullopt : std::optional<std::uint32_t>{value - 1};
 }
 
+namespace {
+std::atomic<bool> windows_on_screen{true};
+}
+
+void SetWindowsOnScreen(bool on_screen) {
+    windows_on_screen.store(on_screen);
+}
+
+bool WindowsOnScreen() {
+    return windows_on_screen.load();
+}
+
 bool HiddenActive() {
     return options.hidden && !ShareFailed();
 }

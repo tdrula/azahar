@@ -1153,7 +1153,8 @@ void RendererVulkan::SwapBuffers() {
     const bool sharing = GamestreamShare();
     const bool windows_unseen = sharing && Gamestream::HiddenActive();
     const auto draw_window = [&](PresentWindow& window) {
-        return !sharing || (!windows_unseen && window.HasFreeFrame());
+        return !sharing ||
+               (!windows_unseen && Gamestream::WindowsOnScreen() && window.HasFreeFrame());
     };
     RenderScreenshot();
     isSecondaryWindow = false;
