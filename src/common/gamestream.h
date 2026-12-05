@@ -46,6 +46,12 @@ bool RpcInputOnlyActive();
 void RememberConfiguredResolution(std::uint32_t factor);
 std::optional<std::uint32_t> ConfiguredResolution();
 
+/// While the screens are shared, whether the game windows are on a display that is switched on.
+/// Without one (Gamestream unplugs its virtual screen), presenting to them blocks the GPU
+/// submissions for long stretches, so the renderer stops drawing them. True by default.
+void SetWindowsOnScreen(bool on_screen);
+bool WindowsOnScreen();
+
 /// Name accepted for --gs-share: [A-Za-z0-9_-], 1 to 40 characters.
 bool IsValidShareName(const std::string& name);
 

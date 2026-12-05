@@ -344,6 +344,7 @@ bool Flag(const char* name, const char* variable) {
 }
 
 std::optional<bool> saved_rpc_server;
+std::optional<bool> saved_vsync;
 std::optional<bool> saved_background_pause;
 std::optional<bool> saved_background_mute;
 bool options_read = false;
@@ -411,6 +412,14 @@ void OnConfigRead() {
         }
         Settings::values.enable_rpc_server.SetValue(true);
     }
+    if (!options.share_name.empty()) {
+        // The windows are only for the PC screen, which Gamestream does not capture: presenting
+        // to them must never wait for its vertical blank (it holds the GPU submissions meanwhile).
+        if (!saved_vsync) {
+            saved_vsync = Settings::values.use_vsync.GetValue();
+        }
+        Settings::values.use_vsync.SetValue(false);
+    }
     if (!options.share_name.empty() || options.hidden) {
         // The game keeps running (and playing sound) while its window is never in front.
         if (!saved_background_pause) {
@@ -431,6 +440,10 @@ SavedSettingsScope::SavedSettingsScope() {
         forced_rpc_server = Settings::values.enable_rpc_server.GetValue();
         Settings::values.enable_rpc_server.SetValue(*saved_rpc_server);
     }
+    if (saved_vsync) {
+        forced_vsync = Settings::values.use_vsync.GetValue();
+        Settings::values.use_vsync.SetValue(*saved_vsync);
+    }
     if (const auto configured = ConfiguredResolution()) {
         forced_resolution = Settings::values.resolution_factor.GetValue();
         Settings::values.resolution_factor.SetValue(*configured);
@@ -449,6 +462,9 @@ SavedSettingsScope::~SavedSettingsScope() {
     }
     if (forced_rpc_server) {
         Settings::values.enable_rpc_server.SetValue(*forced_rpc_server);
+    }
+    if (forced_vsync) {
+        Settings::values.use_vsync.SetValue(*forced_vsync);
     }
     if (forced_resolution) {
         Settings::values.resolution_factor.SetValue(*forced_resolution);
@@ -493,6 +509,31 @@ bool PlaceWindows(QWidget* main, QWidget* secondary) {
         return true;
     }();
     (void)fallback_registered;
+#ifdef _WIN32
+    // Twice a second while sharing: are the windows on a display that is switched on?
+    static QTimer* on_screen_timer = nullptr;
+    if (!on_screen_timer && !GetOptions().share_name.empty()) {
+        on_screen_timer = new QTimer(QCoreApplication::instance());
+        QObject::connect(on_screen_timer, &QTimer::timeout, [] {
+            bool on_screen = !ShareFailed();
+            for (const QPointer<QWidget>& widget : {last_main, last_secondary}) {
+                if (on_screen && widget && widget->isVisible()) {
+                    const HWND hwnd = reinterpret_cast<HWND>(widget->winId());
+                    on_screen = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) != nullptr;
+                }
+            }
+            if (ShareFailed()) {
+                on_screen = true; // the windows are what Gamestream captures then
+            }
+            if (on_screen != WindowsOnScreen()) {
+                LOG_INFO(Frontend, "Gamestream: game windows {}",
+                         on_screen ? "on a screen again, drawn" : "on no screen, not drawn");
+                SetWindowsOnScreen(on_screen);
+            }
+        });
+        on_screen_timer->start(500);
+    }
+#endif
     if (HiddenActive()) {
         Hide(main);
         if (secondary && secondary->isVisible()) {
